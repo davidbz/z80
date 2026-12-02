@@ -27,21 +27,21 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(harness_tests).step);
 
     // --- SingleStepTests conformance suite ----------------------------------
-    // The runner chews through 1.3 GiB of JSON across 1.6M cases: Debug takes
-    // ~2m40s where ReleaseFast takes ~30s, so it always builds fast no matter
-    // what -Doptimize says. Safety-checked coverage of the core still comes
-    // from the Debug unit tests above.
+    // The runner chews through 1.3 GiB of JSON across 1.6M cases. debug takes
+    // ~2m40s where fast takes ~30s, so this executable is always .fast no
+    // matter what -Doptimize says. Safety-checked coverage of the core still
+    // comes from the debug unit tests above.
     const z80_fast = b.createModule(.{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
-        .optimize = .ReleaseFast,
+        .optimize = .fast,
     });
     const sst = b.addExecutable(.{
         .name = "z80-sst",
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/harness.zig"),
             .target = target,
-            .optimize = .ReleaseFast,
+            .optimize = .fast,
             .imports = &.{.{ .name = "z80", .module = z80_fast }},
         }),
     });
