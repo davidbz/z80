@@ -139,7 +139,7 @@ fn load(s: *const State, bus: *TrackedBus) Cpu {
     c.bc_ = s.bc_;
     c.de_ = s.de_;
     c.hl_ = s.hl_;
-    c.im = @enumFromInt(s.im);
+    c.im = @fromBackingInt(@intCast(s.im));
     c.iff1 = s.iff1 != 0;
     c.iff2 = s.iff2 != 0;
     c.q = s.q != 0;
@@ -213,7 +213,7 @@ fn compare(s: *const State, c: *const Cpu, bus: *const TrackedBus, ports: ?[]con
     if (c.bc_ != s.bc_) return .{ .at = .bc_, .expected = s.bc_, .actual = c.bc_ };
     if (c.de_ != s.de_) return .{ .at = .de_, .expected = s.de_, .actual = c.de_ };
     if (c.hl_ != s.hl_) return .{ .at = .hl_, .expected = s.hl_, .actual = c.hl_ };
-    if (@intFromEnum(c.im) != s.im) return .{ .at = .im, .expected = s.im, .actual = @intFromEnum(c.im) };
+    if (@backingInt(c.im) != s.im) return .{ .at = .im, .expected = s.im, .actual = @backingInt(c.im) };
     if (c.iff1 != (s.iff1 != 0)) return .{ .at = .iff1, .expected = s.iff1, .actual = @intFromBool(c.iff1) };
     if (c.iff2 != (s.iff2 != 0)) return .{ .at = .iff2, .expected = s.iff2, .actual = @intFromBool(c.iff2) };
     if (c.q != (s.q != 0)) return .{ .at = .q, .expected = s.q, .actual = @intFromBool(c.q) };

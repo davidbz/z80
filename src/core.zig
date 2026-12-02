@@ -339,8 +339,8 @@ pub fn Core(comptime Bus: type) type {
                 0 => execX0(c, bus, prefix, f, q_before),
                 1 => execLdRR(c, bus, prefix, f),
                 2 => {
-                    const op: decode.AluOp = @enumFromInt(f.y);
-                    const y = operand8(c, bus, prefix, @enumFromInt(f.z));
+                    const op: decode.AluOp = @fromBackingInt(@intCast(f.y));
+                    const y = operand8(c, bus, prefix, @fromBackingInt(@intCast(f.z)));
                     c.a = alu(c, op, c.a, y);
                 },
                 3 => execX3(c, bus, prefix, f),
@@ -377,13 +377,13 @@ pub fn Core(comptime Bus: type) type {
                         }
                     },
                     3 => jr(c, bus, true), // JR d
-                    else => jr(c, bus, decode.testCond(@enumFromInt(f.y - 4), c.f)),
+                    else => jr(c, bus, decode.testCond(@fromBackingInt(@intCast(f.y - 4)), c.f)),
                 },
                 1 => if (f.q == 0) { // LD rp[p],nn
-                    setReg16(c, prefix, @enumFromInt(f.p), fetchOperand16(c, bus));
+                    setReg16(c, prefix, @fromBackingInt(@intCast(f.p)), fetchOperand16(c, bus));
                 } else { // ADD HL,rp[p]
                     const x = reg16(c, prefix, .hl);
-                    const y = reg16(c, prefix, @enumFromInt(f.p));
+                    const y = reg16(c, prefix, @fromBackingInt(@intCast(f.p)));
                     c.wz = x +% 1;
                     c.cycles += 7;
                     setReg16(c, prefix, .hl, flags.add16(c, x, y));
@@ -391,20 +391,20 @@ pub fn Core(comptime Bus: type) type {
                 2 => execIndirect16(c, bus, prefix, f),
                 3 => { // INC/DEC rp[p]
                     c.cycles += 2;
-                    const idx: Reg16 = @enumFromInt(f.p);
+                    const idx: Reg16 = @fromBackingInt(@intCast(f.p));
                     const v = reg16(c, prefix, idx);
                     setReg16(c, prefix, idx, if (f.q == 0) v +% 1 else v -% 1);
                 },
                 4 => { // INC r[y]
-                    const idx: Reg8 = @enumFromInt(f.y);
+                    const idx: Reg8 = @fromBackingInt(@intCast(f.y));
                     if (idx == .hl_ind) rmw(c, bus, prefix, flags.inc) else setReg8(c, prefix, idx, flags.inc(c, reg8(c, prefix, idx)));
                 },
                 5 => { // DEC r[y]
-                    const idx: Reg8 = @enumFromInt(f.y);
+                    const idx: Reg8 = @fromBackingInt(@intCast(f.y));
                     if (idx == .hl_ind) rmw(c, bus, prefix, flags.dec) else setReg8(c, prefix, idx, flags.dec(c, reg8(c, prefix, idx)));
                 },
                 6 => { // LD r[y],n
-                    const idx: Reg8 = @enumFromInt(f.y);
+                    const idx: Reg8 = @fromBackingInt(@intCast(f.y));
                     if (idx == .hl_ind) {
                         const addr = if (prefix == .none) c.hl() else indexedAddrOverlap(c, bus, prefix);
                         const n = fetchOperand(c, bus);
@@ -500,8 +500,8 @@ pub fn Core(comptime Bus: type) type {
         /// *only* that side becomes `(IX+d)`/`(IY+d)` — the other side's H/L
         /// (if any) stays the literal register, never `IXH`/`IXL`.
         fn execLdRR(c: *Cpu, bus: *Bus, prefix: Prefix, f: decode.Fields) void {
-            const y: Reg8 = @enumFromInt(f.y);
-            const z: Reg8 = @enumFromInt(f.z);
+            const y: Reg8 = @fromBackingInt(@intCast(f.y));
+            const z: Reg8 = @fromBackingInt(@intCast(f.z));
             if (y == .hl_ind and z == .hl_ind) {
                 c.halted = true;
                 return;
@@ -521,13 +521,13 @@ pub fn Core(comptime Bus: type) type {
             switch (f.z) {
                 0 => { // RET cc[y]
                     c.cycles += 1;
-                    if (decode.testCond(@enumFromInt(f.y), c.f)) {
+                    if (decode.testCond(@fromBackingInt(@intCast(f.y)), c.f)) {
                         c.wz = pop16(c, bus);
                         c.pc = c.wz;
                     }
                 },
                 1 => if (f.q == 0) { // POP rp2[p]
-                    setReg16Alt(c, prefix, @enumFromInt(f.p), pop16(c, bus));
+                    setReg16Alt(c, prefix, @fromBackingInt(@intCast(f.p)), pop16(c, bus));
                 } else switch (f.p) {
                     0 => { // RET
                         c.wz = pop16(c, bus);
@@ -549,7 +549,7 @@ pub fn Core(comptime Bus: type) type {
                 2 => { // JP cc[y],nn
                     const addr = fetchOperand16(c, bus);
                     c.wz = addr;
-                    if (decode.testCond(@enumFromInt(f.y), c.f)) c.pc = addr;
+                    if (decode.testCond(@fromBackingInt(@intCast(f.y)), c.f)) c.pc = addr;
                 },
                 3 => switch (f.y) {
                     0 => { // JP nn
@@ -600,7 +600,7 @@ pub fn Core(comptime Bus: type) type {
                 4 => { // CALL cc[y],nn
                     const addr = fetchOperand16(c, bus);
                     c.wz = addr;
-                    if (decode.testCond(@enumFromInt(f.y), c.f)) {
+                    if (decode.testCond(@fromBackingInt(@intCast(f.y)), c.f)) {
                         c.cycles += 1;
                         push16(c, bus, c.pc);
                         c.pc = addr;
@@ -608,7 +608,7 @@ pub fn Core(comptime Bus: type) type {
                 },
                 5 => if (f.q == 0) { // PUSH rp2[p]
                     c.cycles += 1;
-                    push16(c, bus, reg16Alt(c, prefix, @enumFromInt(f.p)));
+                    push16(c, bus, reg16Alt(c, prefix, @fromBackingInt(@intCast(f.p))));
                 } else if (f.p == 0) { // CALL nn
                     const addr = fetchOperand16(c, bus);
                     c.wz = addr;
@@ -617,7 +617,7 @@ pub fn Core(comptime Bus: type) type {
                     c.pc = addr;
                 } else unreachable, // DD/ED/FD: peeled off in execute()
                 6 => { // alu[y] A,n
-                    const op: decode.AluOp = @enumFromInt(f.y);
+                    const op: decode.AluOp = @fromBackingInt(@intCast(f.y));
                     c.a = alu(c, op, c.a, fetchOperand(c, bus));
                 },
                 7 => { // RST y*8
@@ -643,10 +643,10 @@ pub fn Core(comptime Bus: type) type {
         /// displacement byte rather than `(HL)`.
         fn execCB(c: *Cpu, bus: *Bus, code: u8) void {
             const f = decode.decompose(code);
-            const idx: Reg8 = @enumFromInt(f.z);
+            const idx: Reg8 = @fromBackingInt(@intCast(f.z));
             switch (f.x) {
                 0 => {
-                    const op: decode.RotOp = @enumFromInt(f.y);
+                    const op: decode.RotOp = @fromBackingInt(@intCast(f.y));
                     if (idx == .hl_ind) rmwCB(c, bus, op) else setReg8(c, .none, idx, rot(c, op, reg8(c, .none, idx)));
                 },
                 1 => { // BIT y,r[z]
@@ -681,7 +681,7 @@ pub fn Core(comptime Bus: type) type {
         /// read-modify-write — the well-known undocumented "copy-back".
         fn execCBIndexed(c: *Cpu, bus: *Bus, addr: u16, code: u8) void {
             const f = decode.decompose(code);
-            const idx: Reg8 = @enumFromInt(f.z);
+            const idx: Reg8 = @fromBackingInt(@intCast(f.z));
             const v = read8(c, bus, addr);
             c.cycles += 1;
             if (f.x == 1) { // BIT y,(IX+d)/(IY+d): reads only, no copy-back
@@ -689,7 +689,7 @@ pub fn Core(comptime Bus: type) type {
                 return;
             }
             const z = switch (f.x) {
-                0 => rot(c, @enumFromInt(f.y), v),
+                0 => rot(c, @fromBackingInt(@intCast(f.y)), v),
                 2 => v & ~(@as(u8, 1) << f.y), // RES y
                 else => v | (@as(u8, 1) << f.y), // SET y
             };
@@ -705,18 +705,18 @@ pub fn Core(comptime Bus: type) type {
                         c.wz = c.bc() +% 1;
                         const v = ioIn(c, bus, c.bc());
                         flags.in(c, v);
-                        const idx: Reg8 = @enumFromInt(f.y);
+                        const idx: Reg8 = @fromBackingInt(@intCast(f.y));
                         if (idx != .hl_ind) setReg8(c, .none, idx, v);
                     },
                     1 => { // OUT (C),r[y] / undocumented OUT (C),0
-                        const idx: Reg8 = @enumFromInt(f.y);
+                        const idx: Reg8 = @fromBackingInt(@intCast(f.y));
                         const v: u8 = if (idx == .hl_ind) 0 else reg8(c, .none, idx);
                         ioOut(c, bus, c.bc(), v);
                         c.wz = c.bc() +% 1;
                     },
                     2 => { // SBC/ADC HL,rp[p]
                         const x = c.hl();
-                        const y = reg16(c, .none, @enumFromInt(f.p));
+                        const y = reg16(c, .none, @fromBackingInt(@intCast(f.p)));
                         c.wz = x +% 1;
                         c.cycles += 7;
                         c.setHl(if (f.q == 0) flags.sbc16(c, x, y) else flags.adc16(c, x, y));
@@ -724,7 +724,7 @@ pub fn Core(comptime Bus: type) type {
                     3 => { // LD (nn),rp[p] / LD rp[p],(nn)
                         const addr = fetchOperand16(c, bus);
                         c.wz = addr +% 1;
-                        const idx: Reg16 = @enumFromInt(f.p);
+                        const idx: Reg16 = @fromBackingInt(@intCast(f.p));
                         if (f.q == 0) {
                             const v = reg16(c, .none, idx);
                             write8(c, bus, addr, @truncate(v));
@@ -917,8 +917,8 @@ pub fn Core(comptime Bus: type) type {
 const testing = @import("std").testing;
 
 const TestBus = struct {
-    mem: [0x10000]u8 = [_]u8{0} ** 0x10000,
-    io: [0x100]u8 = [_]u8{0} ** 0x100,
+    mem: [0x10000]u8 = @splat(0),
+    io: [0x100]u8 = @splat(0),
 
     fn z80Read8(b: *TestBus, addr: u16) u8 {
         return b.mem[addr];

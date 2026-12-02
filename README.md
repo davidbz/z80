@@ -15,7 +15,7 @@ drops into any system that has a Z80 in it. It is the sound CPU in
 const z80 = @import("z80");
 
 const MyBus = struct {
-    mem: [0x10000]u8 = .{0} ** 0x10000,
+    mem: [0x10000]u8 = @splat(0),
 
     pub fn z80Read8(bus: *MyBus, addr: u16) u8 { return bus.mem[addr]; }
     pub fn z80Write8(bus: *MyBus, addr: u16, val: u8) void { bus.mem[addr] = val; }
