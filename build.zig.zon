@@ -1,6 +1,6 @@
 .{
     .name = .z80,
-    .version = "0.0.1",
+    .version = "0.0.2",
     .fingerprint = 0x9761b8c3d90166df,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{},

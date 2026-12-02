@@ -39,7 +39,7 @@ would collide with it.
 Add it to your `build.zig.zon`:
 
 ```
-zig fetch --save git+https://github.com/davidbz/z80?ref=v0.0.1
+zig fetch --save git+https://github.com/davidbz/z80?ref=v0.0.2
 ```
 
 Nothing here allocates, and no state lives outside `Cpu` — so a host that wants
