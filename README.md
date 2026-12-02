@@ -70,7 +70,7 @@ zig build sst           # the full suite, ~30 s
 zig build sst -- cb     # only files whose name contains "cb"
 ```
 
-The suite runner always builds `ReleaseFast` whatever `-Doptimize` says; over
+The suite runner always builds `fast` whatever `-Doptimize` says; over
 1.6 M cases the difference is half a minute against three.
 
 ## License

@@ -324,7 +324,7 @@ pub fn main(init: std.process.Init) !void {
 
     var dir = std.Io.Dir.cwd().openDir(io, test_dir, .{ .iterate = true }) catch |err| {
         std.debug.print(
-            "cannot open {s}: {t}\nRun tools/fetch_z80_tests.sh first.\n",
+            "cannot open {s}: {t}\nRun tools/fetch_tests.sh first.\n",
             .{ test_dir, err },
         );
         return err;
@@ -339,7 +339,7 @@ pub fn main(init: std.process.Init) !void {
         if (entry.kind != .file) continue;
         if (!std.mem.endsWith(u8, entry.name, ".json")) continue;
         if (filter) |f| {
-            if (std.mem.indexOf(u8, entry.name, f) == null) continue;
+            if (std.mem.find(u8, entry.name, f) == null) continue;
         }
 
         const src = dir.readFileAlloc(io, entry.name, gpa, .limited(256 << 20)) catch |err| {
@@ -360,7 +360,7 @@ pub fn main(init: std.process.Init) !void {
     }
 
     if (files == 0) {
-        std.debug.print("no test files matched. Run tools/fetch_z80_tests.sh first.\n", .{});
+        std.debug.print("no test files matched. Run tools/fetch_tests.sh first.\n", .{});
         return error.NoTests;
     }
 
