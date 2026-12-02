@@ -48,7 +48,7 @@ pub fn build(b: *std.Build) void {
 
     const sst_run = b.addRunArtifact(sst);
     sst_run.setCwd(b.path(".")); // testdata/ is resolved relative to the project
-    if (b.args) |args| sst_run.addArgs(args);
+    sst_run.addPassthruArgs();
     b.step("sst", "Run the SingleStepTests conformance suite (needs testdata/)")
         .dependOn(&sst_run.step);
 }
