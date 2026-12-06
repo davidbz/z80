@@ -1,2 +1,4 @@
 ts	phase	decision	why	evidence	result
 2026-12-06T21:11:28Z	start	opened the prose audit	the run needs a trail a reviewer can check after the fact	branch cursor/no-prose-audit-77e0	open
+2026-12-06T21:16:23Z	freeze	froze three text trees with identical code	the prune rule needs the texts fixed before any replicate	docs/prose-audit/freeze.md	A 3722 B 3046 C 90
+2026-12-06T21:16:23Z	checks	billed NMI at 11 and INT at 13 or 19	the new tests failed on the old totals, 17, 19, and 25, then passed after the push stopped being counted twice	/tmp/z80-test1.txt	tests green
