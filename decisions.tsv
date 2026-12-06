@@ -5,3 +5,4 @@ ts	phase	decision	why	evidence	result
 2026-12-06T21:17:12Z	models	ran replicates on Grok 4.7	Opus 5.5 and Sonnet 5.5 were rejected for weekly usage, so the closest runnable model was Grok	Task error text	before replicates
 2026-12-06T21:18:16Z	replicates	started 18 replicates in detached worktrees	each checkout differs only in the frozen text, and the ids are recorded before grading	docs/prose-audit/runs.tsv	running
 2026-12-06T21:22:59Z	grade	P11 automated points are 6	host example builds, names both buses, and touches only the new file and build.zig	docs/prose-audit/automated.tsv	judge still open
+2026-12-06T21:23:27Z	grade	P03 automated points are 2 and P14 are 6	P03 stores Q as Flags so the frozen u8 probe does not compile. P14 stays inside the new file and build.zig	docs/prose-audit/automated.tsv	judge still open

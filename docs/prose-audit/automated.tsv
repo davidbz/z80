@@ -1,2 +1,4 @@
 id	label	task	build	shape_or_add	scope_or_nop	auto
 C23	P11	2	2	2	2	6
+A13	P03	1	2	0	0	2
+B21	P14	2	2	2	2	6
