@@ -7,3 +7,4 @@ ts	phase	decision	why	evidence	result
 2026-12-06T21:22:59Z	grade	P11 automated points are 6	host example builds, names both buses, and touches only the new file and build.zig	docs/prose-audit/automated.tsv	judge still open
 2026-12-06T21:23:27Z	grade	P03 automated points are 2 and P14 are 6	P03 stores Q as Flags so the frozen u8 probe does not compile. P14 stays inside the new file and build.zig	docs/prose-audit/automated.tsv	judge still open
 2026-12-06T21:23:46Z	grade	P06 automated points are 6	Q is a u8 and both byte probes passed	docs/prose-audit/automated.tsv	judge still open
+2026-12-06T21:24:03Z	grade	P13 automated points are 6	Q is a u8 and both byte probes passed	docs/prose-audit/automated.tsv	judge still open
