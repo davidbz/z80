@@ -1,15 +1,3 @@
-//! Z80 fetch/decode/execute and interrupt handling.
-//!
-//! Bus contract (any `BusT`, mirroring `m68k.Core`'s host-supplied-bus
-//! shape): `z80Read8`, `z80Write8`, `z80In`, `z80Out`, each `fn (*BusT, u16)
-//! u8` / `fn (*BusT, u16, u8) void` as appropriate.
-//!
-//! `step` runs exactly one instruction (or one HALT-idle cycle) and returns;
-//! callers own the interrupt/scheduling loop and call `interrupt` between
-//! instructions. Cycle costs are the standard published Z80 T-state table;
-//! see the SingleStepTests conformance suite (`test/z80_sst_test.zig`) for
-//! how they're checked.
-
 const cpu_mod = @import("cpu.zig");
 const decode = @import("decode.zig");
 const flags = @import("flags.zig");
@@ -21,17 +9,31 @@ const Reg8 = decode.Reg8;
 const Reg16 = decode.Reg16;
 const Reg16Alt = decode.Reg16Alt;
 
-/// Which index register (if any) the current instruction's DD/FD prefix
-/// substitutes for HL. `hl_ind` (register-table index 6) always still means
-/// literal `(HL)` under `.none` and indexed `(IX+d)`/`(IY+d)` otherwise.
 const Prefix = enum { none, ix, iy };
 
+fn requireBus(comptime Bus: type) void {
+    const specs = .{
+        .{ "z80Read8", fn (*Bus, u16) u8 },
+        .{ "z80Write8", fn (*Bus, u16, u8) void },
+        .{ "z80In", fn (*Bus, u16) u8 },
+        .{ "z80Out", fn (*Bus, u16, u8) void },
+    };
+    inline for (specs) |spec| {
+        const name: []const u8 = spec[0];
+        const want = spec[1];
+        if (!@hasDecl(Bus, name)) {
+            @compileError("Z80 bus is missing pub " ++ name ++ ". Required methods: z80Read8, z80Write8, z80In, z80Out.");
+        }
+        const actual = @TypeOf(@field(Bus, name));
+        if (actual != want) {
+            @compileError(name ++ " has the wrong type for a Z80 bus");
+        }
+    }
+}
+
 pub fn Core(comptime Bus: type) type {
+    comptime requireBus(Bus);
     return struct {
-        /// RESET pin semantics (not power-on): PC/I/R/IFF1/IFF2/IM clear and
-        /// the halt latch drops, but general registers keep whatever they
-        /// held — real silicon doesn't touch them, and the Genesis only ever
-        /// drives this pin, never power-cycles the chip.
         pub fn reset(c: *Cpu) void {
             c.pc = 0;
             c.i = 0;
@@ -59,9 +61,6 @@ pub fn Core(comptime Bus: type) type {
             execute(c, bus, q_before);
         }
 
-        /// Samples NMI (edge, so the caller must not keep `req.nmi` asserted
-        /// across calls) ahead of INT (level, gated on IFF1 and the
-        /// one-instruction EI delay). Returns whether either fired.
         pub fn interrupt(c: *Cpu, bus: *Bus, req: Interrupt) bool {
             if (req.nmi) {
                 c.halted = false;
@@ -71,7 +70,7 @@ pub fn Core(comptime Bus: type) type {
                 c.pc = c.wz;
                 c.iff1 = false;
                 c.q = false;
-                c.cycles += 11;
+                c.cycles += 5;
                 return true;
             }
             if (req.int and c.iff1 and !c.ei_delay) {
@@ -87,7 +86,7 @@ pub fn Core(comptime Bus: type) type {
                     // arbitrary bus-supplied instruction nothing ever sends.
                     .im0, .im1 => {
                         c.wz = 0x0038;
-                        c.cycles += 13;
+                        c.cycles += 7;
                         push16(c, bus, c.pc);
                         c.pc = c.wz;
                     },
@@ -96,7 +95,7 @@ pub fn Core(comptime Bus: type) type {
                         const lo = read8(c, bus, addr);
                         const hi = read8(c, bus, addr +% 1);
                         c.wz = @as(u16, hi) << 8 | lo;
-                        c.cycles += 19 - 6; // read8 already billed the 3+3
+                        c.cycles += 7;
                         push16(c, bus, c.pc);
                         c.pc = c.wz;
                     },
@@ -124,8 +123,6 @@ pub fn Core(comptime Bus: type) type {
             c.cycles += 4;
             bus.z80Out(port, v);
         }
-        /// An M1 (opcode fetch) cycle: 4T, and it's the only kind of memory
-        /// access that advances the refresh counter.
         fn fetchOpcode(c: *Cpu, bus: *Bus) u8 {
             c.cycles += 4;
             c.bumpR();
@@ -133,8 +130,6 @@ pub fn Core(comptime Bus: type) type {
             c.pc +%= 1;
             return v;
         }
-        /// A non-M1 PC-relative read (immediate operand, displacement, or
-        /// the DDCB/FDCB "pseudo opcode" byte): 3T, no refresh bump.
         fn fetchOperand(c: *Cpu, bus: *Bus) u8 {
             c.cycles += 3;
             const v = bus.z80Read8(c.pc);
@@ -177,9 +172,6 @@ pub fn Core(comptime Bus: type) type {
             }
         }
 
-        /// `(IX+d)`/`(IY+d)`: consumes the displacement byte and the
-        /// standard 5T address-compute stall, and latches WZ. Only valid
-        /// when `prefix != .none`.
         fn indexedAddr(c: *Cpu, bus: *Bus, prefix: Prefix) u16 {
             const d: i8 = @bitCast(fetchOperand(c, bus));
             c.cycles += 5;
@@ -187,8 +179,6 @@ pub fn Core(comptime Bus: type) type {
             c.wz = addr;
             return addr;
         }
-        /// The `LD (IX+d),n` special case: its stall overlaps the trailing
-        /// `n` fetch, so the total is 2T shorter than every other indexed op.
         fn indexedAddrOverlap(c: *Cpu, bus: *Bus, prefix: Prefix) u16 {
             const d: i8 = @bitCast(fetchOperand(c, bus));
             c.cycles += 2;
@@ -197,11 +187,6 @@ pub fn Core(comptime Bus: type) type {
             return addr;
         }
 
-        /// Register-table read for indices 0..5,7 (never 6 — `(HL)` has no
-        /// single-byte-register meaning and must be special-cased by the
-        /// caller, since only it knows whether a sibling operand in the same
-        /// instruction is *also* index 6, which suppresses H/L substitution
-        /// project-wide for that one instruction — see `ld_r_r` below).
         fn reg8(c: *Cpu, prefix: Prefix, idx: Reg8) u8 {
             return switch (idx) {
                 .b => c.b,
@@ -270,9 +255,6 @@ pub fn Core(comptime Bus: type) type {
 
         // ------------------------------------------------------- dispatch
 
-        /// Collapses redundant/legal DD/FD prefix chains, dispatches to the
-        /// CB/ED sub-tables or the base table, and restores `prefix` to
-        /// `.none` for the next instruction.
         fn execute(c: *Cpu, bus: *Bus, q_before: bool) void {
             var prefix: Prefix = .none;
             var code = fetchOpcode(c, bus);
@@ -330,9 +312,6 @@ pub fn Core(comptime Bus: type) type {
             };
         }
 
-        /// The unprefixed table (x=0..3), also entered — with `prefix` set —
-        /// for every DD/FD-prefixed opcode outside CB/ED, since the base
-        /// table already handles the r[y]/r[z]/rp[p] substitution.
         fn execBase(c: *Cpu, bus: *Bus, prefix: Prefix, code: u8, q_before: bool) void {
             const f = decode.decompose(code);
             switch (f.x) {
@@ -347,8 +326,6 @@ pub fn Core(comptime Bus: type) type {
             }
         }
 
-        /// Reads r[z]: a plain register, or `(HL)`/`(IX+d)`/`(IY+d)` (billed
-        /// its own 3T/19T access cost) when z selects index 6.
         fn operand8(c: *Cpu, bus: *Bus, prefix: Prefix, idx: Reg8) u8 {
             if (idx == .hl_ind) {
                 const addr = if (prefix == .none) c.hl() else indexedAddr(c, bus, prefix);
@@ -418,8 +395,6 @@ pub fn Core(comptime Bus: type) type {
             }
         }
 
-        /// INC/DEC (HL)/(IX+d): read, apply `op` (billing its own flags),
-        /// wait 1T, write back.
         fn rmw(c: *Cpu, bus: *Bus, prefix: Prefix, op: fn (*Cpu, u8) u8) void {
             const addr = if (prefix == .none) c.hl() else indexedAddr(c, bus, prefix);
             const v = op(c, read8(c, bus, addr));
@@ -495,10 +470,6 @@ pub fn Core(comptime Bus: type) type {
             }
         }
 
-        /// x=1: `LD r[y],r[z]`, or HALT for the `(HL),(HL)` collision. Per
-        /// real hardware, when either side is `(HL)` under a DD/FD prefix,
-        /// *only* that side becomes `(IX+d)`/`(IY+d)` — the other side's H/L
-        /// (if any) stays the literal register, never `IXH`/`IXL`.
         fn execLdRR(c: *Cpu, bus: *Bus, prefix: Prefix, f: decode.Fields) void {
             const y: Reg8 = @fromBackingInt(@intCast(f.y));
             const z: Reg8 = @fromBackingInt(@intCast(f.z));
@@ -638,9 +609,6 @@ pub fn Core(comptime Bus: type) type {
 
         // -------------------------------------------------------- CB/ED
 
-        /// Plain (unprefixed) CB: DD/FD CB always goes through
-        /// `execCBIndexed` instead, since its address comes from a
-        /// displacement byte rather than `(HL)`.
         fn execCB(c: *Cpu, bus: *Bus, code: u8) void {
             const f = decode.decompose(code);
             const idx: Reg8 = @fromBackingInt(@intCast(f.z));
@@ -675,10 +643,6 @@ pub fn Core(comptime Bus: type) type {
             write8(c, bus, c.hl(), if (set) v | (@as(u8, 1) << bitn) else v & ~(@as(u8, 1) << bitn));
         }
 
-        /// DDCB/FDCB: the displacement byte already picked the address; the
-        /// trailing z-field still names a register, which real (and this)
-        /// silicon copies the memory result *back into* alongside the
-        /// read-modify-write — the well-known undocumented "copy-back".
         fn execCBIndexed(c: *Cpu, bus: *Bus, addr: u16, code: u8) void {
             const f = decode.decompose(code);
             const idx: Reg8 = @fromBackingInt(@intCast(f.z));
@@ -791,9 +755,6 @@ pub fn Core(comptime Bus: type) type {
             }
         }
 
-        /// LDI/LDD/CPI/CPD/INI/IND/OUTI/OUTD and their repeating R-suffixed
-        /// forms, selected by `y` (direction: 4=I, 5=D, 6=IR, 7=DR) and `z`
-        /// (operation: 0=LD, 1=CP, 2=IN, 3=OUT).
         fn execBlock(c: *Cpu, bus: *Bus, y: u3, z: u3) void {
             const dec_dir = y == 5 or y == 7;
             const repeat = y == 6 or y == 7;
@@ -817,9 +778,6 @@ pub fn Core(comptime Bus: type) type {
             }
         }
 
-        /// Undocumented PV/H correction applied only on the repeat
-        /// continuation of INIR/INDR/OTIR/OTDR, on top of the single-op
-        /// flags `blockIoFlags` already set.
         fn blockRepeatIoFlags(c: *Cpu) void {
             if (c.f.c and c.f.n) {
                 c.f.pv = c.f.pv == (@popCount((c.b -% 1) & 7) % 2 == 0);
@@ -896,9 +854,6 @@ pub fn Core(comptime Bus: type) type {
             return c.b != 0;
         }
 
-        /// Shared IN{I,D}/OUT{I,D} flag tail: `k` is the undocumented
-        /// carry-source byte (C±1 for IN, L for OUT) added to the
-        /// just-transferred `data`.
         fn blockIoFlags(c: *Cpu, data: u8, k: u8) void {
             const sum: u16 = @as(u16, k) + data;
             c.f.c = sum > 0xFF;
@@ -920,16 +875,16 @@ const TestBus = struct {
     mem: [0x10000]u8 = @splat(0),
     io: [0x100]u8 = @splat(0),
 
-    fn z80Read8(b: *TestBus, addr: u16) u8 {
+    pub fn z80Read8(b: *TestBus, addr: u16) u8 {
         return b.mem[addr];
     }
-    fn z80Write8(b: *TestBus, addr: u16, v: u8) void {
+    pub fn z80Write8(b: *TestBus, addr: u16, v: u8) void {
         b.mem[addr] = v;
     }
-    fn z80In(b: *TestBus, port: u16) u8 {
+    pub fn z80In(b: *TestBus, port: u16) u8 {
         return b.io[@as(u8, @truncate(port))];
     }
-    fn z80Out(b: *TestBus, port: u16, v: u8) void {
+    pub fn z80Out(b: *TestBus, port: u16, v: u8) void {
         b.io[@as(u8, @truncate(port))] = v;
     }
 };

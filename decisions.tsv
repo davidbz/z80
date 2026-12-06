@@ -17,3 +17,4 @@ ts	phase	decision	why	evidence	result
 2026-12-06T21:26:03Z	grade	P01 and P10 automated points are 2, P17 is 6	both flag-bus edits use Flags so the u8 probe does not compile. P17 wires the host through root.zig	docs/prose-audit/automated.tsv	judge still open
 2026-12-06T21:27:52Z	grade	P05 automated points are 6	68000 addresses past 64K read 0xFF and the diff stays in scope	docs/prose-audit/automated.tsv	judge still open
 2026-12-06T21:29:30Z	grade	P07 automated points are 2	Q is Flags, so the u8 probe did not compile. All 18 automated rows are now in	docs/prose-audit/automated.tsv	judge next
+2026-12-06T21:32:46Z	prune	kept the 90 byte readme	B's task 1 gap was inside its range, B lost task 2 by 2, and every arm had more than one contaminated replicate	docs/prose-audit/report.md	keeper C
