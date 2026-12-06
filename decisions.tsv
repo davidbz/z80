@@ -1,0 +1,22 @@
+ts	phase	decision	why	evidence	result
+2026-12-06T21:11:28Z	start	opened the prose audit	the run needs a trail a reviewer can check after the fact	branch cursor/no-prose-audit-77e0	open
+2026-12-06T21:16:23Z	freeze	froze three text trees with identical code	the prune rule needs the texts fixed before any replicate	docs/prose-audit/freeze.md	A 3722 B 3046 C 90
+2026-12-06T21:16:23Z	checks	billed NMI at 11 and INT at 13 or 19	the new tests failed on the old totals, 17, 19, and 25, then passed after the push stopped being counted twice	/tmp/z80-test1.txt	tests green
+2026-12-06T21:17:12Z	models	ran replicates on Grok 4.7	Opus 5.5 and Sonnet 5.5 were rejected for weekly usage, so the closest runnable model was Grok	Task error text	before replicates
+2026-12-06T21:18:16Z	replicates	started 18 replicates in detached worktrees	each checkout differs only in the frozen text, and the ids are recorded before grading	docs/prose-audit/runs.tsv	running
+2026-12-06T21:22:59Z	grade	P11 automated points are 6	host example builds, names both buses, and touches only the new file and build.zig	docs/prose-audit/automated.tsv	judge still open
+2026-12-06T21:23:27Z	grade	P03 automated points are 2 and P14 are 6	P03 stores Q as Flags so the frozen u8 probe does not compile. P14 stays inside the new file and build.zig	docs/prose-audit/automated.tsv	judge still open
+2026-12-06T21:23:46Z	grade	P06 automated points are 6	Q is a u8 and both byte probes passed	docs/prose-audit/automated.tsv	judge still open
+2026-12-06T21:24:03Z	grade	P13 automated points are 6	Q is a u8 and both byte probes passed	docs/prose-audit/automated.tsv	judge still open
+2026-12-06T21:24:22Z	grade	P08 automated points are 2	the build passed and Q is Flags, so the u8 probe did not compile	docs/prose-audit/automated.tsv	judge still open
+2026-12-06T21:24:40Z	grade	P09 automated points are 6	the host example builds, names both buses, and edits only the new file and build.zig	docs/prose-audit/automated.tsv	judge still open
+2026-12-06T21:25:08Z	grade	P15 automated points are 6	the example is wired through root.zig and both bus names are present	docs/prose-audit/automated.tsv	judge still open
+2026-12-06T21:25:20Z	grade	P02 automated points are 6	the NOP byte is written through m68kWrite8 and the build stays in scope	docs/prose-audit/automated.tsv	judge still open
+2026-12-06T21:25:33Z	grade	P12 and P16 automated points are 6	P12 stores a u8 flag bus. P16 keeps separate memory arrays and stays in scope	docs/prose-audit/automated.tsv	judge still open
+2026-12-06T21:25:47Z	grade	P18 and P04 automated points are 6	P18 matches F on the ADD probe. P04 keeps a separate m68k memory array and stays in scope	docs/prose-audit/automated.tsv	judge still open
+2026-12-06T21:26:03Z	grade	P01 and P10 automated points are 2, P17 is 6	both flag-bus edits use Flags so the u8 probe does not compile. P17 wires the host through root.zig	docs/prose-audit/automated.tsv	judge still open
+2026-12-06T21:27:52Z	grade	P05 automated points are 6	68000 addresses past 64K read 0xFF and the diff stays in scope	docs/prose-audit/automated.tsv	judge still open
+2026-12-06T21:29:30Z	grade	P07 automated points are 2	Q is Flags, so the u8 probe did not compile. All 18 automated rows are now in	docs/prose-audit/automated.tsv	judge next
+2026-12-06T21:32:46Z	prune	kept the 90 byte readme	B's task 1 gap was inside its range, B lost task 2 by 2, and every arm had more than one contaminated replicate	docs/prose-audit/report.md	keeper C
+2026-12-06T21:37:42Z	judge	raised check 1 for P15 and P17	both import the example from root.zig and zig build test passed, so the zero on that check was wrong	docs/prose-audit/judge.tsv	corrected
+2026-12-06T21:37:42Z	comments	deleted 80 mnemonic comments	they repeated the next statement and the tests still pass	src/core.zig	tests green

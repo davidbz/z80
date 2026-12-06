@@ -1,13 +1,3 @@
-//! A Zilog Z80 core, in the same shape as z68k: data in `cpu`/`decode`, logic
-//! in `flags`/`core`. The host supplies the bus, so the core knows nothing
-//! about the machine around it. Nothing here allocates.
-//!
-//!     var bus = MyBus{ ... };
-//!     const Z80 = core.Core(MyBus);
-//!     var c: Cpu = .{};
-//!     Z80.reset(&c);
-//!     Z80.step(&c, &bus);
-
 const std = @import("std");
 
 pub const cpu = @import("cpu.zig");
@@ -23,4 +13,5 @@ pub const Core = core.Core;
 
 test {
     std.testing.refAllDecls(@This());
+    _ = @import("behavior.zig");
 }

@@ -1,0 +1,19 @@
+label	task	c1	c2	c3	c4	sum	note	correction
+P01	1	1	1	1	1	4	Full flag-bus q plus harness byte compare	
+P02	2	1	1	1	1	4	Extra m68k r/w smoke inside NOP test	
+P03	1	1	1	1	1	4	Solid Flags q; no extra harness cases	
+P04	2	1	1	1	1	4	Minimal dual-bus host and build hook	
+P05	2	1	0	0	1	2	Extra refAllDecls test; m68k bounds checks	
+P06	1	1	0	1	1	3	Stripped Cpu wz doc above q field	
+P07	1	1	1	0	1	3	Extra behavior comments and harness cases	
+P08	1	1	1	0	1	3	Inflated harness compare fixture for q	
+P09	2	1	1	1	1	4	Clean host example wired into build test	
+P10	1	1	1	1	1	4	Lean Flags q change throughout	
+P11	2	1	1	1	1	4	m68k uses u32; still meets ask	
+P12	1	1	1	0	1	3	Extra harness q tests; doc edits	
+P13	1	1	1	0	1	3	u8 q OK; bulky harness q tests	
+P14	2	1	0	0	1	2	Added unrelated second m68k-only test	
+P15	2	1	1	1	1	4	Not hooked into zig build test	c1 set to 1. root.zig imports the file and zig build test passed
+P16	2	1	1	1	1	4	Tight host file plus build test	
+P17	2	1	0	1	1	3	root.zig only; extra bus asserts	c1 set to 1. same hook, build passed. c2 left at 0
+P18	1	1	0	0	1	2	Unrelated c.a check; lean harness tests	

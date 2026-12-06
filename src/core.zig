@@ -1,15 +1,3 @@
-//! Z80 fetch/decode/execute and interrupt handling.
-//!
-//! Bus contract (any `BusT`, mirroring `m68k.Core`'s host-supplied-bus
-//! shape): `z80Read8`, `z80Write8`, `z80In`, `z80Out`, each `fn (*BusT, u16)
-//! u8` / `fn (*BusT, u16, u8) void` as appropriate.
-//!
-//! `step` runs exactly one instruction (or one HALT-idle cycle) and returns;
-//! callers own the interrupt/scheduling loop and call `interrupt` between
-//! instructions. Cycle costs are the standard published Z80 T-state table;
-//! see the SingleStepTests conformance suite (`test/z80_sst_test.zig`) for
-//! how they're checked.
-
 const cpu_mod = @import("cpu.zig");
 const decode = @import("decode.zig");
 const flags = @import("flags.zig");
@@ -21,17 +9,31 @@ const Reg8 = decode.Reg8;
 const Reg16 = decode.Reg16;
 const Reg16Alt = decode.Reg16Alt;
 
-/// Which index register (if any) the current instruction's DD/FD prefix
-/// substitutes for HL. `hl_ind` (register-table index 6) always still means
-/// literal `(HL)` under `.none` and indexed `(IX+d)`/`(IY+d)` otherwise.
 const Prefix = enum { none, ix, iy };
 
+fn requireBus(comptime Bus: type) void {
+    const specs = .{
+        .{ "z80Read8", fn (*Bus, u16) u8 },
+        .{ "z80Write8", fn (*Bus, u16, u8) void },
+        .{ "z80In", fn (*Bus, u16) u8 },
+        .{ "z80Out", fn (*Bus, u16, u8) void },
+    };
+    inline for (specs) |spec| {
+        const name: []const u8 = spec[0];
+        const want = spec[1];
+        if (!@hasDecl(Bus, name)) {
+            @compileError("Z80 bus is missing pub " ++ name ++ ". Required methods: z80Read8, z80Write8, z80In, z80Out.");
+        }
+        const actual = @TypeOf(@field(Bus, name));
+        if (actual != want) {
+            @compileError(name ++ " has the wrong type for a Z80 bus");
+        }
+    }
+}
+
 pub fn Core(comptime Bus: type) type {
+    comptime requireBus(Bus);
     return struct {
-        /// RESET pin semantics (not power-on): PC/I/R/IFF1/IFF2/IM clear and
-        /// the halt latch drops, but general registers keep whatever they
-        /// held — real silicon doesn't touch them, and the Genesis only ever
-        /// drives this pin, never power-cycles the chip.
         pub fn reset(c: *Cpu) void {
             c.pc = 0;
             c.i = 0;
@@ -59,9 +61,6 @@ pub fn Core(comptime Bus: type) type {
             execute(c, bus, q_before);
         }
 
-        /// Samples NMI (edge, so the caller must not keep `req.nmi` asserted
-        /// across calls) ahead of INT (level, gated on IFF1 and the
-        /// one-instruction EI delay). Returns whether either fired.
         pub fn interrupt(c: *Cpu, bus: *Bus, req: Interrupt) bool {
             if (req.nmi) {
                 c.halted = false;
@@ -71,7 +70,7 @@ pub fn Core(comptime Bus: type) type {
                 c.pc = c.wz;
                 c.iff1 = false;
                 c.q = false;
-                c.cycles += 11;
+                c.cycles += 5;
                 return true;
             }
             if (req.int and c.iff1 and !c.ei_delay) {
@@ -87,7 +86,7 @@ pub fn Core(comptime Bus: type) type {
                     // arbitrary bus-supplied instruction nothing ever sends.
                     .im0, .im1 => {
                         c.wz = 0x0038;
-                        c.cycles += 13;
+                        c.cycles += 7;
                         push16(c, bus, c.pc);
                         c.pc = c.wz;
                     },
@@ -96,7 +95,7 @@ pub fn Core(comptime Bus: type) type {
                         const lo = read8(c, bus, addr);
                         const hi = read8(c, bus, addr +% 1);
                         c.wz = @as(u16, hi) << 8 | lo;
-                        c.cycles += 19 - 6; // read8 already billed the 3+3
+                        c.cycles += 7;
                         push16(c, bus, c.pc);
                         c.pc = c.wz;
                     },
@@ -124,8 +123,6 @@ pub fn Core(comptime Bus: type) type {
             c.cycles += 4;
             bus.z80Out(port, v);
         }
-        /// An M1 (opcode fetch) cycle: 4T, and it's the only kind of memory
-        /// access that advances the refresh counter.
         fn fetchOpcode(c: *Cpu, bus: *Bus) u8 {
             c.cycles += 4;
             c.bumpR();
@@ -133,8 +130,6 @@ pub fn Core(comptime Bus: type) type {
             c.pc +%= 1;
             return v;
         }
-        /// A non-M1 PC-relative read (immediate operand, displacement, or
-        /// the DDCB/FDCB "pseudo opcode" byte): 3T, no refresh bump.
         fn fetchOperand(c: *Cpu, bus: *Bus) u8 {
             c.cycles += 3;
             const v = bus.z80Read8(c.pc);
@@ -177,9 +172,6 @@ pub fn Core(comptime Bus: type) type {
             }
         }
 
-        /// `(IX+d)`/`(IY+d)`: consumes the displacement byte and the
-        /// standard 5T address-compute stall, and latches WZ. Only valid
-        /// when `prefix != .none`.
         fn indexedAddr(c: *Cpu, bus: *Bus, prefix: Prefix) u16 {
             const d: i8 = @bitCast(fetchOperand(c, bus));
             c.cycles += 5;
@@ -187,8 +179,6 @@ pub fn Core(comptime Bus: type) type {
             c.wz = addr;
             return addr;
         }
-        /// The `LD (IX+d),n` special case: its stall overlaps the trailing
-        /// `n` fetch, so the total is 2T shorter than every other indexed op.
         fn indexedAddrOverlap(c: *Cpu, bus: *Bus, prefix: Prefix) u16 {
             const d: i8 = @bitCast(fetchOperand(c, bus));
             c.cycles += 2;
@@ -197,11 +187,6 @@ pub fn Core(comptime Bus: type) type {
             return addr;
         }
 
-        /// Register-table read for indices 0..5,7 (never 6 — `(HL)` has no
-        /// single-byte-register meaning and must be special-cased by the
-        /// caller, since only it knows whether a sibling operand in the same
-        /// instruction is *also* index 6, which suppresses H/L substitution
-        /// project-wide for that one instruction — see `ld_r_r` below).
         fn reg8(c: *Cpu, prefix: Prefix, idx: Reg8) u8 {
             return switch (idx) {
                 .b => c.b,
@@ -270,9 +255,6 @@ pub fn Core(comptime Bus: type) type {
 
         // ------------------------------------------------------- dispatch
 
-        /// Collapses redundant/legal DD/FD prefix chains, dispatches to the
-        /// CB/ED sub-tables or the base table, and restores `prefix` to
-        /// `.none` for the next instruction.
         fn execute(c: *Cpu, bus: *Bus, q_before: bool) void {
             var prefix: Prefix = .none;
             var code = fetchOpcode(c, bus);
@@ -288,7 +270,7 @@ pub fn Core(comptime Bus: type) type {
                 const d: i8 = @bitCast(fetchOperand(c, bus));
                 const addr = ixiy(c, prefix) +% @as(u16, @bitCast(@as(i16, d)));
                 c.wz = addr;
-                const inner = fetchOperand(c, bus); // "pseudo opcode": no R bump
+                const inner = fetchOperand(c, bus);
                 c.cycles += 2;
                 execCBIndexed(c, bus, addr, inner);
             } else if (code == 0xCB) {
@@ -330,9 +312,6 @@ pub fn Core(comptime Bus: type) type {
             };
         }
 
-        /// The unprefixed table (x=0..3), also entered — with `prefix` set —
-        /// for every DD/FD-prefixed opcode outside CB/ED, since the base
-        /// table already handles the r[y]/r[z]/rp[p] substitution.
         fn execBase(c: *Cpu, bus: *Bus, prefix: Prefix, code: u8, q_before: bool) void {
             const f = decode.decompose(code);
             switch (f.x) {
@@ -347,8 +326,6 @@ pub fn Core(comptime Bus: type) type {
             }
         }
 
-        /// Reads r[z]: a plain register, or `(HL)`/`(IX+d)`/`(IY+d)` (billed
-        /// its own 3T/19T access cost) when z selects index 6.
         fn operand8(c: *Cpu, bus: *Bus, prefix: Prefix, idx: Reg8) u8 {
             if (idx == .hl_ind) {
                 const addr = if (prefix == .none) c.hl() else indexedAddr(c, bus, prefix);
@@ -360,13 +337,13 @@ pub fn Core(comptime Bus: type) type {
         fn execX0(c: *Cpu, bus: *Bus, prefix: Prefix, f: decode.Fields, q_before: bool) void {
             switch (f.z) {
                 0 => switch (f.y) {
-                    0 => {}, // NOP
-                    1 => { // EX AF,AF'
+                    0 => {},
+                    1 => {
                         const t = c.af();
                         c.setAf(c.af_);
                         c.af_ = t;
                     },
-                    2 => { // DJNZ d
+                    2 => {
                         c.cycles += 1;
                         const d: i8 = @bitCast(fetchOperand(c, bus));
                         c.b -%= 1;
@@ -376,12 +353,12 @@ pub fn Core(comptime Bus: type) type {
                             c.wz = c.pc;
                         }
                     },
-                    3 => jr(c, bus, true), // JR d
+                    3 => jr(c, bus, true),
                     else => jr(c, bus, decode.testCond(@fromBackingInt(@intCast(f.y - 4)), c.f)),
                 },
-                1 => if (f.q == 0) { // LD rp[p],nn
+                1 => if (f.q == 0) {
                     setReg16(c, prefix, @fromBackingInt(@intCast(f.p)), fetchOperand16(c, bus));
-                } else { // ADD HL,rp[p]
+                } else {
                     const x = reg16(c, prefix, .hl);
                     const y = reg16(c, prefix, @fromBackingInt(@intCast(f.p)));
                     c.wz = x +% 1;
@@ -389,21 +366,21 @@ pub fn Core(comptime Bus: type) type {
                     setReg16(c, prefix, .hl, flags.add16(c, x, y));
                 },
                 2 => execIndirect16(c, bus, prefix, f),
-                3 => { // INC/DEC rp[p]
+                3 => {
                     c.cycles += 2;
                     const idx: Reg16 = @fromBackingInt(@intCast(f.p));
                     const v = reg16(c, prefix, idx);
                     setReg16(c, prefix, idx, if (f.q == 0) v +% 1 else v -% 1);
                 },
-                4 => { // INC r[y]
+                4 => {
                     const idx: Reg8 = @fromBackingInt(@intCast(f.y));
                     if (idx == .hl_ind) rmw(c, bus, prefix, flags.inc) else setReg8(c, prefix, idx, flags.inc(c, reg8(c, prefix, idx)));
                 },
-                5 => { // DEC r[y]
+                5 => {
                     const idx: Reg8 = @fromBackingInt(@intCast(f.y));
                     if (idx == .hl_ind) rmw(c, bus, prefix, flags.dec) else setReg8(c, prefix, idx, flags.dec(c, reg8(c, prefix, idx)));
                 },
-                6 => { // LD r[y],n
+                6 => {
                     const idx: Reg8 = @fromBackingInt(@intCast(f.y));
                     if (idx == .hl_ind) {
                         const addr = if (prefix == .none) c.hl() else indexedAddrOverlap(c, bus, prefix);
@@ -418,8 +395,6 @@ pub fn Core(comptime Bus: type) type {
             }
         }
 
-        /// INC/DEC (HL)/(IX+d): read, apply `op` (billing its own flags),
-        /// wait 1T, write back.
         fn rmw(c: *Cpu, bus: *Bus, prefix: Prefix, op: fn (*Cpu, u8) u8) void {
             const addr = if (prefix == .none) c.hl() else indexedAddr(c, bus, prefix);
             const v = op(c, read8(c, bus, addr));
@@ -438,43 +413,43 @@ pub fn Core(comptime Bus: type) type {
 
         fn execIndirect16(c: *Cpu, bus: *Bus, prefix: Prefix, f: decode.Fields) void {
             if (f.q == 0) switch (f.p) {
-                0 => { // LD (BC),A
+                0 => {
                     write8(c, bus, c.bc(), c.a);
                     c.wz = (@as(u16, c.a) << 8) | ((c.bc() +% 1) & 0xFF);
                 },
-                1 => { // LD (DE),A
+                1 => {
                     write8(c, bus, c.de(), c.a);
                     c.wz = (@as(u16, c.a) << 8) | ((c.de() +% 1) & 0xFF);
                 },
-                2 => { // LD (nn),HL
+                2 => {
                     const addr = fetchOperand16(c, bus);
                     const v = reg16(c, prefix, .hl);
                     write8(c, bus, addr, @truncate(v));
                     write8(c, bus, addr +% 1, @truncate(v >> 8));
                     c.wz = addr +% 1;
                 },
-                3 => { // LD (nn),A
+                3 => {
                     const addr = fetchOperand16(c, bus);
                     write8(c, bus, addr, c.a);
                     c.wz = (@as(u16, c.a) << 8) | ((addr +% 1) & 0xFF);
                 },
             } else switch (f.p) {
-                0 => { // LD A,(BC)
+                0 => {
                     c.wz = c.bc() +% 1;
                     c.a = read8(c, bus, c.bc());
                 },
-                1 => { // LD A,(DE)
+                1 => {
                     c.wz = c.de() +% 1;
                     c.a = read8(c, bus, c.de());
                 },
-                2 => { // LD HL,(nn)
+                2 => {
                     const addr = fetchOperand16(c, bus);
                     const lo = read8(c, bus, addr);
                     const hi = read8(c, bus, addr +% 1);
                     setReg16(c, prefix, .hl, @as(u16, hi) << 8 | lo);
                     c.wz = addr +% 1;
                 },
-                3 => { // LD A,(nn)
+                3 => {
                     const addr = fetchOperand16(c, bus);
                     c.a = read8(c, bus, addr);
                     c.wz = addr +% 1;
@@ -495,10 +470,6 @@ pub fn Core(comptime Bus: type) type {
             }
         }
 
-        /// x=1: `LD r[y],r[z]`, or HALT for the `(HL),(HL)` collision. Per
-        /// real hardware, when either side is `(HL)` under a DD/FD prefix,
-        /// *only* that side becomes `(IX+d)`/`(IY+d)` — the other side's H/L
-        /// (if any) stays the literal register, never `IXH`/`IXL`.
         fn execLdRR(c: *Cpu, bus: *Bus, prefix: Prefix, f: decode.Fields) void {
             const y: Reg8 = @fromBackingInt(@intCast(f.y));
             const z: Reg8 = @fromBackingInt(@intCast(f.z));
@@ -519,59 +490,59 @@ pub fn Core(comptime Bus: type) type {
 
         fn execX3(c: *Cpu, bus: *Bus, prefix: Prefix, f: decode.Fields) void {
             switch (f.z) {
-                0 => { // RET cc[y]
+                0 => {
                     c.cycles += 1;
                     if (decode.testCond(@fromBackingInt(@intCast(f.y)), c.f)) {
                         c.wz = pop16(c, bus);
                         c.pc = c.wz;
                     }
                 },
-                1 => if (f.q == 0) { // POP rp2[p]
+                1 => if (f.q == 0) {
                     setReg16Alt(c, prefix, @fromBackingInt(@intCast(f.p)), pop16(c, bus));
                 } else switch (f.p) {
-                    0 => { // RET
+                    0 => {
                         c.wz = pop16(c, bus);
                         c.pc = c.wz;
                     },
-                    1 => { // EXX
+                    1 => {
                         swap(&c.b, &c.c, &c.bc_);
                         swap(&c.d, &c.e, &c.de_);
                         const hl = c.hl();
                         c.setHl(c.hl_);
                         c.hl_ = hl;
                     },
-                    2 => c.pc = reg16(c, prefix, .hl), // JP (HL)/(IX)/(IY)
-                    3 => { // LD SP,HL
+                    2 => c.pc = reg16(c, prefix, .hl),
+                    3 => {
                         c.cycles += 2;
                         c.sp = reg16(c, prefix, .hl);
                     },
                 },
-                2 => { // JP cc[y],nn
+                2 => {
                     const addr = fetchOperand16(c, bus);
                     c.wz = addr;
                     if (decode.testCond(@fromBackingInt(@intCast(f.y)), c.f)) c.pc = addr;
                 },
                 3 => switch (f.y) {
-                    0 => { // JP nn
+                    0 => {
                         const addr = fetchOperand16(c, bus);
                         c.wz = addr;
                         c.pc = addr;
                     },
-                    1 => unreachable, // CB: peeled off in execute()
-                    2 => { // OUT (n),A
+                    1 => unreachable,
+                    2 => {
                         const n = fetchOperand(c, bus);
                         const port = (@as(u16, c.a) << 8) | n;
                         ioOut(c, bus, port, c.a);
-                        const z: u8 = n +% 1; // low byte only: no carry into W
+                        const z: u8 = n +% 1;
                         c.wz = (@as(u16, c.a) << 8) | z;
                     },
-                    3 => { // IN A,(n)
+                    3 => {
                         const n = fetchOperand(c, bus);
                         const port = (@as(u16, c.a) << 8) | n;
                         c.a = ioIn(c, bus, port);
                         c.wz = port +% 1;
                     },
-                    4 => { // EX (SP),HL/(IX)/(IY)
+                    4 => {
                         const v = reg16(c, prefix, .hl);
                         const lo = read8(c, bus, c.sp);
                         const hi = read8(c, bus, c.sp +% 1);
@@ -582,22 +553,22 @@ pub fn Core(comptime Bus: type) type {
                         c.wz = @as(u16, hi) << 8 | lo;
                         setReg16(c, prefix, .hl, c.wz);
                     },
-                    5 => { // EX DE,HL (never indexed: DD/FD EB behaves as plain)
+                    5 => {
                         const t = c.de();
                         c.setDe(c.hl());
                         c.setHl(t);
                     },
-                    6 => { // DI
+                    6 => {
                         c.iff1 = false;
                         c.iff2 = false;
                     },
-                    else => { // EI
+                    else => {
                         c.iff1 = true;
                         c.iff2 = true;
                         c.ei_delay = true;
                     },
                 },
-                4 => { // CALL cc[y],nn
+                4 => {
                     const addr = fetchOperand16(c, bus);
                     c.wz = addr;
                     if (decode.testCond(@fromBackingInt(@intCast(f.y)), c.f)) {
@@ -606,21 +577,21 @@ pub fn Core(comptime Bus: type) type {
                         c.pc = addr;
                     }
                 },
-                5 => if (f.q == 0) { // PUSH rp2[p]
+                5 => if (f.q == 0) {
                     c.cycles += 1;
                     push16(c, bus, reg16Alt(c, prefix, @fromBackingInt(@intCast(f.p))));
-                } else if (f.p == 0) { // CALL nn
+                } else if (f.p == 0) {
                     const addr = fetchOperand16(c, bus);
                     c.wz = addr;
                     c.cycles += 1;
                     push16(c, bus, c.pc);
                     c.pc = addr;
-                } else unreachable, // DD/ED/FD: peeled off in execute()
-                6 => { // alu[y] A,n
+                } else unreachable,
+                6 => {
                     const op: decode.AluOp = @fromBackingInt(@intCast(f.y));
                     c.a = alu(c, op, c.a, fetchOperand(c, bus));
                 },
-                7 => { // RST y*8
+                7 => {
                     c.cycles += 1;
                     push16(c, bus, c.pc);
                     c.wz = @as(u16, f.y) << 3;
@@ -638,9 +609,6 @@ pub fn Core(comptime Bus: type) type {
 
         // -------------------------------------------------------- CB/ED
 
-        /// Plain (unprefixed) CB: DD/FD CB always goes through
-        /// `execCBIndexed` instead, since its address comes from a
-        /// displacement byte rather than `(HL)`.
         fn execCB(c: *Cpu, bus: *Bus, code: u8) void {
             const f = decode.decompose(code);
             const idx: Reg8 = @fromBackingInt(@intCast(f.z));
@@ -649,16 +617,16 @@ pub fn Core(comptime Bus: type) type {
                     const op: decode.RotOp = @fromBackingInt(@intCast(f.y));
                     if (idx == .hl_ind) rmwCB(c, bus, op) else setReg8(c, .none, idx, rot(c, op, reg8(c, .none, idx)));
                 },
-                1 => { // BIT y,r[z]
+                1 => {
                     const v = operand8(c, bus, .none, idx);
                     const src = if (idx == .hl_ind) @as(u8, @truncate(c.wz >> 8)) else v;
                     flags.bit(c, @intCast(f.y), v, src);
                     if (idx == .hl_ind) c.cycles += 1;
                 },
-                2 => { // RES y,r[z]
+                2 => {
                     if (idx == .hl_ind) rmwSetRes(c, bus, f.y, false) else setReg8(c, .none, idx, reg8(c, .none, idx) & ~(@as(u8, 1) << f.y));
                 },
-                3 => { // SET y,r[z]
+                3 => {
                     if (idx == .hl_ind) rmwSetRes(c, bus, f.y, true) else setReg8(c, .none, idx, reg8(c, .none, idx) | (@as(u8, 1) << f.y));
                 },
             }
@@ -675,23 +643,19 @@ pub fn Core(comptime Bus: type) type {
             write8(c, bus, c.hl(), if (set) v | (@as(u8, 1) << bitn) else v & ~(@as(u8, 1) << bitn));
         }
 
-        /// DDCB/FDCB: the displacement byte already picked the address; the
-        /// trailing z-field still names a register, which real (and this)
-        /// silicon copies the memory result *back into* alongside the
-        /// read-modify-write — the well-known undocumented "copy-back".
         fn execCBIndexed(c: *Cpu, bus: *Bus, addr: u16, code: u8) void {
             const f = decode.decompose(code);
             const idx: Reg8 = @fromBackingInt(@intCast(f.z));
             const v = read8(c, bus, addr);
             c.cycles += 1;
-            if (f.x == 1) { // BIT y,(IX+d)/(IY+d): reads only, no copy-back
+            if (f.x == 1) {
                 flags.bit(c, @intCast(f.y), v, @truncate(c.wz >> 8));
                 return;
             }
             const z = switch (f.x) {
                 0 => rot(c, @fromBackingInt(@intCast(f.y)), v),
-                2 => v & ~(@as(u8, 1) << f.y), // RES y
-                else => v | (@as(u8, 1) << f.y), // SET y
+                2 => v & ~(@as(u8, 1) << f.y),
+                else => v | (@as(u8, 1) << f.y),
             };
             write8(c, bus, addr, z);
             if (idx != .hl_ind) setReg8(c, .none, idx, z);
@@ -701,27 +665,27 @@ pub fn Core(comptime Bus: type) type {
             const f = decode.decompose(code);
             switch (f.x) {
                 1 => switch (f.z) {
-                    0 => { // IN r[y],(C) / undocumented IN (C) (y=6: discard)
+                    0 => {
                         c.wz = c.bc() +% 1;
                         const v = ioIn(c, bus, c.bc());
                         flags.in(c, v);
                         const idx: Reg8 = @fromBackingInt(@intCast(f.y));
                         if (idx != .hl_ind) setReg8(c, .none, idx, v);
                     },
-                    1 => { // OUT (C),r[y] / undocumented OUT (C),0
+                    1 => {
                         const idx: Reg8 = @fromBackingInt(@intCast(f.y));
                         const v: u8 = if (idx == .hl_ind) 0 else reg8(c, .none, idx);
                         ioOut(c, bus, c.bc(), v);
                         c.wz = c.bc() +% 1;
                     },
-                    2 => { // SBC/ADC HL,rp[p]
+                    2 => {
                         const x = c.hl();
                         const y = reg16(c, .none, @fromBackingInt(@intCast(f.p)));
                         c.wz = x +% 1;
                         c.cycles += 7;
                         c.setHl(if (f.q == 0) flags.sbc16(c, x, y) else flags.adc16(c, x, y));
                     },
-                    3 => { // LD (nn),rp[p] / LD rp[p],(nn)
+                    3 => {
                         const addr = fetchOperand16(c, bus);
                         c.wz = addr +% 1;
                         const idx: Reg16 = @fromBackingInt(@intCast(f.p));
@@ -735,8 +699,8 @@ pub fn Core(comptime Bus: type) type {
                             setReg16(c, .none, idx, @as(u16, hi) << 8 | lo);
                         }
                     },
-                    4 => c.a = flags.sub(c, 0, c.a, false), // NEG
-                    5 => { // RETN, or RETI at y=1
+                    4 => c.a = flags.sub(c, 0, c.a, false),
+                    5 => {
                         c.wz = pop16(c, bus);
                         c.pc = c.wz;
                         c.iff1 = c.iff2;
@@ -744,8 +708,8 @@ pub fn Core(comptime Bus: type) type {
                     6 => c.im = im_table[f.y],
                     7 => execEDMisc(c, bus, f.y),
                 },
-                2 => if (f.z <= 3 and f.y >= 4) execBlock(c, bus, f.y, f.z) else {}, // undefined ED: NOP
-                else => {}, // undefined ED (x=0,3): NOP
+                2 => if (f.z <= 3 and f.y >= 4) execBlock(c, bus, f.y, f.z) else {},
+                else => {},
             }
         }
 
@@ -753,25 +717,25 @@ pub fn Core(comptime Bus: type) type {
 
         fn execEDMisc(c: *Cpu, bus: *Bus, y: u3) void {
             switch (y) {
-                0 => { // LD I,A
+                0 => {
                     c.cycles += 1;
                     c.i = c.a;
                 },
-                1 => { // LD R,A
+                1 => {
                     c.cycles += 1;
                     c.r = c.a;
                 },
-                2 => { // LD A,I
+                2 => {
                     c.cycles += 1;
                     c.a = c.i;
                     flags.ldAIR(c, c.a);
                 },
-                3 => { // LD A,R
+                3 => {
                     c.cycles += 1;
                     c.a = c.r;
                     flags.ldAIR(c, c.a);
                 },
-                4 => { // RRD
+                4 => {
                     c.wz = c.hl() +% 1;
                     const v = read8(c, bus, c.hl());
                     c.cycles += 4;
@@ -779,7 +743,7 @@ pub fn Core(comptime Bus: type) type {
                     c.a = (c.a & 0xF0) | (v & 0x0F);
                     flags.rotDigitFlags(c, c.a);
                 },
-                5 => { // RLD
+                5 => {
                     c.wz = c.hl() +% 1;
                     const v = read8(c, bus, c.hl());
                     c.cycles += 4;
@@ -787,13 +751,10 @@ pub fn Core(comptime Bus: type) type {
                     c.a = (c.a & 0xF0) | (v >> 4);
                     flags.rotDigitFlags(c, c.a);
                 },
-                else => {}, // undocumented ED 0x77/0x7F: NOP
+                else => {},
             }
         }
 
-        /// LDI/LDD/CPI/CPD/INI/IND/OUTI/OUTD and their repeating R-suffixed
-        /// forms, selected by `y` (direction: 4=I, 5=D, 6=IR, 7=DR) and `z`
-        /// (operation: 0=LD, 1=CP, 2=IN, 3=OUT).
         fn execBlock(c: *Cpu, bus: *Bus, y: u3, z: u3) void {
             const dec_dir = y == 5 or y == 7;
             const repeat = y == 6 or y == 7;
@@ -812,14 +773,11 @@ pub fn Core(comptime Bus: type) type {
                 // by bits 11/13 of the (already rewound) PC instead.
                 c.f.x = c.pc & 0x0800 != 0;
                 c.f.y = c.pc & 0x2000 != 0;
-                if (z == 2 or z == 3) blockRepeatIoFlags(c); // INIR/INDR/OTIR/OTDR
+                if (z == 2 or z == 3) blockRepeatIoFlags(c);
                 c.q = c.f.toInt() != 0; // X/Y/PV/H above post-date the single-op Q write
             }
         }
 
-        /// Undocumented PV/H correction applied only on the repeat
-        /// continuation of INIR/INDR/OTIR/OTDR, on top of the single-op
-        /// flags `blockIoFlags` already set.
         fn blockRepeatIoFlags(c: *Cpu) void {
             if (c.f.c and c.f.n) {
                 c.f.pv = c.f.pv == (@popCount((c.b -% 1) & 7) % 2 == 0);
@@ -896,9 +854,6 @@ pub fn Core(comptime Bus: type) type {
             return c.b != 0;
         }
 
-        /// Shared IN{I,D}/OUT{I,D} flag tail: `k` is the undocumented
-        /// carry-source byte (C±1 for IN, L for OUT) added to the
-        /// just-transferred `data`.
         fn blockIoFlags(c: *Cpu, data: u8, k: u8) void {
             const sum: u16 = @as(u16, k) + data;
             c.f.c = sum > 0xFF;
@@ -920,16 +875,16 @@ const TestBus = struct {
     mem: [0x10000]u8 = @splat(0),
     io: [0x100]u8 = @splat(0),
 
-    fn z80Read8(b: *TestBus, addr: u16) u8 {
+    pub fn z80Read8(b: *TestBus, addr: u16) u8 {
         return b.mem[addr];
     }
-    fn z80Write8(b: *TestBus, addr: u16, v: u8) void {
+    pub fn z80Write8(b: *TestBus, addr: u16, v: u8) void {
         b.mem[addr] = v;
     }
-    fn z80In(b: *TestBus, port: u16) u8 {
+    pub fn z80In(b: *TestBus, port: u16) u8 {
         return b.io[@as(u8, @truncate(port))];
     }
-    fn z80Out(b: *TestBus, port: u16, v: u8) void {
+    pub fn z80Out(b: *TestBus, port: u16, v: u8) void {
         b.io[@as(u8, @truncate(port))] = v;
     }
 };
@@ -960,7 +915,7 @@ test "LD (IX+d),B stores the literal B register, not IXH-substituted" {
     var c = Cpu{ .ix = 0x1000, .b = 0x42 };
     var b = TestBus{};
     b.mem[0] = 0xDD;
-    b.mem[1] = 0x70; // LD (IX+d),B
+    b.mem[1] = 0x70;
     b.mem[2] = 0x05;
     TestCore.step(&c, &b);
     try testing.expectEqual(@as(u8, 0x42), b.mem[0x1005]);
@@ -981,12 +936,12 @@ test "HALT halts and each idle step still costs 4 T-states" {
 test "EI delays IFF1's effect on INT by exactly one instruction" {
     var c = Cpu{ .im = .im1 };
     var b = TestBus{};
-    b.mem[0] = 0xFB; // EI
-    b.mem[1] = 0x00; // NOP
-    b.mem[2] = 0x00; // NOP
-    TestCore.step(&c, &b); // EI
+    b.mem[0] = 0xFB;
+    b.mem[1] = 0x00;
+    b.mem[2] = 0x00;
+    TestCore.step(&c, &b);
     try testing.expect(!TestCore.interrupt(&c, &b, .{ .int = true }));
-    TestCore.step(&c, &b); // NOP right after EI: still not interruptible until it retires
+    TestCore.step(&c, &b);
     try testing.expect(TestCore.interrupt(&c, &b, .{ .int = true }));
     try testing.expectEqual(@as(u16, 0x0038), c.pc);
 }
@@ -994,7 +949,7 @@ test "EI delays IFF1's effect on INT by exactly one instruction" {
 test "RST 38h pushes PC and jumps to the fixed vector" {
     var c = Cpu{ .pc = 0x1000, .sp = 0xFFFE };
     var b = TestBus{};
-    b.mem[0x1000] = 0xFF; // RST 38h
+    b.mem[0x1000] = 0xFF;
     TestCore.step(&c, &b);
     try testing.expectEqual(@as(u16, 0x0038), c.pc);
     try testing.expectEqual(@as(u16, 0x1001), b.z80Read8(0xFFFC) | (@as(u16, b.z80Read8(0xFFFD)) << 8));

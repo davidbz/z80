@@ -1,16 +1,3 @@
-//! SingleStepTests/z80 conformance runner.
-//!
-//!     tools/fetch_tests.sh          # once, clones the test data into testdata/
-//!     zig build sst                 # run everything
-//!     zig build sst -- 00           # only files whose name contains "00"
-//!
-//! Unlike z68k's m68000 suite this reads plain JSON directly: the opcode bytes
-//! (prefix included) live in `initial.ram` at `pc`, so no per-file DD/FD/CB/ED
-//! bookkeeping is needed here — load ram, step once, compare.
-//!
-//! Two tiers gate: final architectural state (registers, flags, memory, and
-//! the single I/O access an IN/OUT case makes) and total T-states.
-
 const std = @import("std");
 const z80 = @import("z80");
 
@@ -21,7 +8,6 @@ const test_dir = "testdata/v1";
 const ram_bytes = 0x10000;
 
 const RamWord = [2]u16;
-/// `[port, data, "r"|"w"]`, as recorded by the reference implementation.
 const PortEntry = struct { u16, u8, []const u8 };
 
 const State = struct {
@@ -56,20 +42,14 @@ const TestCase = struct {
     name: []const u8,
     initial: State,
     final: State,
-    /// Total T-states: only its length is used.
     cycles: []const std.json.Value,
     ports: ?[]const PortEntry = null,
 };
 
 // -------------------------------------------------------------------- bus
 
-/// Flat 64 KiB memory plus the single I/O access (at most one per
-/// instruction, on this decode table) that IN/OUT/block-IO opcodes make.
-/// Written addresses are remembered so `reset` can undo just those between
-/// cases instead of re-zeroing all 64 KiB ~1.6M times (same fix as z68k).
 const TrackedBus = struct {
     mem: [ram_bytes]u8 = undefined,
-    /// Fed to the next `z80In` call; set from the case's recorded read.
     io_return: u8 = 0,
     io_access: ?IoAccess = null,
     dirty: [64]u16 = undefined,
@@ -85,9 +65,6 @@ const TrackedBus = struct {
         }
     }
 
-    /// Undo everything the previous case touched. A full overflow of `dirty`
-    /// (can't happen with one instruction plus a case's initial ram, but
-    /// correctness shouldn't depend on that) falls back to the full clear.
     fn reset(b: *TrackedBus) void {
         if (b.dirty_len == b.dirty.len) {
             @memset(&b.mem, 0);
@@ -114,10 +91,6 @@ const TrackedBus = struct {
     }
 };
 
-/// State image -> Cpu. `ei`/`q` are read via a nonzero test, not bit0: the
-/// suite's raw values are not clean booleans, and `!= 0` was verified at
-/// 1000/1000 against the SCF corpus (`37.json`). `p` (an NMOS interrupt-race
-/// artifact this core deliberately doesn't model) has no home here.
 fn load(s: *const State, bus: *TrackedBus) Cpu {
     var c = Cpu{};
     c.a = s.a;
@@ -252,8 +225,6 @@ const Tally = struct {
     }
 };
 
-/// Prints the first failure of each kind in a file and then goes quiet: a
-/// broken opcode almost always fails the same way across all 1000 cases.
 const Reporter = struct {
     file: []const u8,
     state_shown: bool = false,
@@ -288,7 +259,7 @@ fn runFile(gpa: std.mem.Allocator, src: []const u8, name: []const u8) !Tally {
     var tally = Tally{};
     var rep = Reporter{ .file = name };
     var bus = TrackedBus{};
-    @memset(&bus.mem, 0); // once per file; per-case cleanup is bus.reset()
+    @memset(&bus.mem, 0);
 
     for (cases) |tc| {
         bus.reset();
@@ -389,7 +360,7 @@ test "reset undoes dirtied bytes, full clear on tracker overflow" {
     try std.testing.expectEqual(@as(usize, 0), bus.dirty_len);
 
     for (0..bus.dirty.len) |i| bus.poke(@intCast(i), 1);
-    bus.poke(0x2000, 1); // overflows the tracker: reset must still clear it
+    bus.poke(0x2000, 1);
     bus.reset();
     try std.testing.expectEqual(@as(u8, 0), bus.mem[0x2000]);
 }
@@ -419,7 +390,7 @@ test "load maps the ei/q nonzero convention and skips p" {
         .de_ = 0,
         .hl_ = 0,
         .im = 0,
-        .q = 200, // not a clean bit0 boolean upstream; must be read as nonzero
+        .q = 200,
         .iff1 = 1,
         .iff2 = 0,
         .ram = &.{.{ 0x10, 0xAB }},
