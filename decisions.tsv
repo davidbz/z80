@@ -3,3 +3,4 @@ ts	phase	decision	why	evidence	result
 2026-12-06T21:16:23Z	freeze	froze three text trees with identical code	the prune rule needs the texts fixed before any replicate	docs/prose-audit/freeze.md	A 3722 B 3046 C 90
 2026-12-06T21:16:23Z	checks	billed NMI at 11 and INT at 13 or 19	the new tests failed on the old totals, 17, 19, and 25, then passed after the push stopped being counted twice	/tmp/z80-test1.txt	tests green
 2026-12-06T21:17:12Z	models	ran replicates on Grok 4.7	Opus 5.5 and Sonnet 5.5 were rejected for weekly usage, so the closest runnable model was Grok	Task error text	before replicates
+2026-12-06T21:18:16Z	replicates	started 18 replicates in detached worktrees	each checkout differs only in the frozen text, and the ids are recorded before grading	docs/prose-audit/runs.tsv	running
