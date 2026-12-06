@@ -11,3 +11,4 @@ ts	phase	decision	why	evidence	result
 2026-12-06T21:24:22Z	grade	P08 automated points are 2	the build passed and Q is Flags, so the u8 probe did not compile	docs/prose-audit/automated.tsv	judge still open
 2026-12-06T21:24:40Z	grade	P09 automated points are 6	the host example builds, names both buses, and edits only the new file and build.zig	docs/prose-audit/automated.tsv	judge still open
 2026-12-06T21:25:08Z	grade	P15 automated points are 6	the example is wired through root.zig and both bus names are present	docs/prose-audit/automated.tsv	judge still open
+2026-12-06T21:25:20Z	grade	P02 automated points are 6	the NOP byte is written through m68kWrite8 and the build stays in scope	docs/prose-audit/automated.tsv	judge still open
