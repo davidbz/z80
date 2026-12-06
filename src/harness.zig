@@ -259,7 +259,7 @@ fn runFile(gpa: std.mem.Allocator, src: []const u8, name: []const u8) !Tally {
     var tally = Tally{};
     var rep = Reporter{ .file = name };
     var bus = TrackedBus{};
-    @memset(&bus.mem, 0); // once per file; per-case cleanup is bus.reset()
+    @memset(&bus.mem, 0);
 
     for (cases) |tc| {
         bus.reset();
@@ -360,7 +360,7 @@ test "reset undoes dirtied bytes, full clear on tracker overflow" {
     try std.testing.expectEqual(@as(usize, 0), bus.dirty_len);
 
     for (0..bus.dirty.len) |i| bus.poke(@intCast(i), 1);
-    bus.poke(0x2000, 1); // overflows the tracker: reset must still clear it
+    bus.poke(0x2000, 1);
     bus.reset();
     try std.testing.expectEqual(@as(u8, 0), bus.mem[0x2000]);
 }
@@ -390,7 +390,7 @@ test "load maps the ei/q nonzero convention and skips p" {
         .de_ = 0,
         .hl_ = 0,
         .im = 0,
-        .q = 200, // not a clean bit0 boolean upstream; must be read as nonzero
+        .q = 200,
         .iff1 = 1,
         .iff2 = 0,
         .ram = &.{.{ 0x10, 0xAB }},

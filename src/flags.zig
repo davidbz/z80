@@ -332,7 +332,7 @@ test "add sets carry, half-carry and overflow" {
 
 test "cp takes X/Y from the operand, not the discarded result" {
     var c = Cpu{ .a = 0x28 };
-    cp(&c, 0x28, 0x28); // equal operands: result is 0, but operand has bits 3/5 set
+    cp(&c, 0x28, 0x28);
     try testing.expect(c.f.x);
     try testing.expect(c.f.y);
     try testing.expect(c.f.z);
@@ -345,7 +345,7 @@ test "add16 preserves S/Z/P/V across the two ADD-derived bytes" {
     const z = add16(&c, 0x0FFF, 0x0001);
     try testing.expectEqual(@as(u16, 0x1000), z);
     try testing.expect(c.f.h); // carry out of bit 11
-    try testing.expect(c.f.s); // untouched, still whatever it was
+    try testing.expect(c.f.s);
     try testing.expect(c.f.pv);
 }
 
@@ -361,7 +361,7 @@ test "scf ORs X/Y onto A's bits when Q was set, replaces them when it wasn't" {
 
 test "daa corrects a BCD addition" {
     var c = Cpu{};
-    _ = add(&c, 0x15, 0x27, false); // 15 + 27 (BCD) = 0x3C raw
+    _ = add(&c, 0x15, 0x27, false);
     const z = daa(&c, 0x3C);
     try testing.expectEqual(@as(u8, 0x42), z);
 }

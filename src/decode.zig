@@ -48,7 +48,6 @@ pub const RotOp = enum(u3) { rlc, rrc, rl, rr, sla, sra, sll, srl };
 const testing = @import("std").testing;
 
 test "decompose splits an opcode into x/y/z and y into p/q" {
-    // LD (nn),HL = 0x22 = 00 100 010: x=0 y=4(p=2,q=0) z=2.
     const f = decompose(0x22);
     try testing.expectEqual(@as(u2, 0), f.x);
     try testing.expectEqual(@as(u3, 4), f.y);

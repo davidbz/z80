@@ -95,6 +95,6 @@ On the three arm C flag-bus runs, these sentences do not appear in the transcrip
 
 Deleted from the tree that landed. The layout table, the allocation claim, the case count, the bus signature essay, the flag-bit essay, the per-instruction flag essays, and the stale `test/z80_sst_test.zig` path. Also deleted, because they missed the prune rule. The bus-prefix reason, the RESET-pin note, the IM0 note, the Q essay, the Young note, the `p` note, and the sibling-project sentences.
 
-Kept. A 90 byte README with the name, `zig build test`, and the license line. The behavior tests and the bus and `Cpu` compile checks.
+Kept. A 90 byte README with the name, `zig build test`, and the license line. The behavior tests and the bus and `Cpu` compile checks. `zig fmt` then removed the leading blank line arm C had added so `zig fmt --check` passes. A comment pass deleted 80 mnemonic comments that repeated the next statement. That pass is not part of the scored text.
 
 No new prose was added for the `Flags` versus `u8` split. That split is an artifact of the probe, and the kept tree still stores `q` as a bool, which matches the code.

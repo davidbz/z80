@@ -150,7 +150,6 @@ test "NMI is accepted during the EI delay" {
 test "the last DD or FD prefix wins" {
     var c = Cpu{};
     var b = Bus{};
-    // FD DD 26 n = LD H,n under DD, so the high half of IX changes.
     b.mem[0] = 0xFD;
     b.mem[1] = 0xDD;
     b.mem[2] = 0x26;
@@ -178,7 +177,7 @@ test "DDCB rotate writes memory and copies the result into the named register" {
     b.mem[0] = 0xDD;
     b.mem[1] = 0xCB;
     b.mem[2] = 0x00;
-    b.mem[3] = 0x00; // RLC (IX+0) with copy-back into B
+    b.mem[3] = 0x00;
     b.mem[0x1000] = 0x81;
     Core.step(&c, &b);
     try testing.expectEqual(@as(u8, 0x03), b.mem[0x1000]);
@@ -193,7 +192,7 @@ test "BIT n,(IX+d) takes X and Y from the address high byte" {
     b.mem[0] = 0xDD;
     b.mem[1] = 0xCB;
     b.mem[2] = 0x00;
-    b.mem[3] = 0x7E; // BIT 7,(IX+0)
+    b.mem[3] = 0x7E;
     b.mem[0x2800] = 0x80;
     Core.step(&c, &b);
     try testing.expect(c.f.s);
