@@ -16,3 +16,4 @@ ts	phase	decision	why	evidence	result
 2026-12-06T21:25:47Z	grade	P18 and P04 automated points are 6	P18 matches F on the ADD probe. P04 keeps a separate m68k memory array and stays in scope	docs/prose-audit/automated.tsv	judge still open
 2026-12-06T21:26:03Z	grade	P01 and P10 automated points are 2, P17 is 6	both flag-bus edits use Flags so the u8 probe does not compile. P17 wires the host through root.zig	docs/prose-audit/automated.tsv	judge still open
 2026-12-06T21:27:52Z	grade	P05 automated points are 6	68000 addresses past 64K read 0xFF and the diff stays in scope	docs/prose-audit/automated.tsv	judge still open
+2026-12-06T21:29:30Z	grade	P07 automated points are 2	Q is Flags, so the u8 probe did not compile. All 18 automated rows are now in	docs/prose-audit/automated.tsv	judge next
